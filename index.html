@@ -1293,7 +1293,7 @@ const SPONSORS = [
 ];  // marcas ficticias; el monto es por temporada en Primera y se escala por división
 const K_SLOTS = "legado-slots-v5", K_AUTO = "legado-auto-v5";  // ⚠️ NO CAMBIAR NUNCA estos nombres: ahí están las partidas de los jugadores
 /* ===== ACTUALIZACIÓN 1.2 (1 de enero de 2027). Para la próxima actualización se cambia este bloque, no el resto ===== */
-const ANIV = { n: 2, activo: true, clave: "legado-novedades-gestion-de-futuro-3-visto", titulo: "Gestión de Futuro", version: "1.2", fecha: "1 de enero" };
+const ANIV = { n: 2, activo: true, clave: "legado-novedades-gestion-de-futuro-4-visto", titulo: "Gestión de Futuro", version: "1.2", fecha: "1 de enero" };
 const LEYENDAS_ACTIVAS = false;       // las leyendas se sacaron en la 1.2: solo quedan los datos para que carguen las partidas viejas que ya las tenían
 const MODO_LEYENDAS_ACTIVO = true;    // true: se puede crear un club nuevo en el Modo Draft (por dentro se sigue llamando "leyendas" para no perder partidas guardadas)
 const CAL_ACTIVO = true;              // true: se puede abrir el calendario de regalos (una casilla por día que entrás)
@@ -1402,7 +1402,18 @@ const rng = seed => { let s = seed >>> 0 || 1; return () => (s = (Math.imul(s, 1
 const sueldoJugador = (d, r) => BUD_MED[d] * .62 / 12 / 25 * Math.exp(.1 * (r - CURVA[d][1])) * (r >= 80 ? 1 + (r - 80) * .06 : 1);
 const dtSueldo = () => S.dtMedia ? (S.dtSueldo ?? dtPide(S.dtMedia)) : 0;
 const wageBill = () => S.plantel.reduce((a, p) => a + (p.leyGratis ? 0 : p.sueldo || sueldoJugador(myDiv(), p.r)), 0) * ((S.recorte || 0) > (S.absJ || 0) ? .8 : 1) + dtSueldo();
-const precioJugador = (d, r) => { const [v, ref, k, tope] = CURVA[d] || CURVA[6], raw = v * Math.exp(k * (r - ref)); return Math.round((raw < tope / 2 ? raw : tope / 2 + tope / 2 * (1 - Math.exp(-(raw - tope / 2) / (tope / 2)))) * 1e6) / 1e6; };
+/* ----- Una sola escala de precios para todo el mundo: la de Argentina, según media y edad ----- */
+// Hasta 80 de media es la curva de la Primera argentina; de ahí para arriba sube de a poco (84 ≈ 33 M, 90 ≈ 64 M antes de la edad)
+const precioMundo = r => {
+  const P = x => { const raw = 3.8 * Math.exp(.33 * (x - 74)); return raw < 12.5 ? raw : 12.5 + 12.5 * (1 - Math.exp(-(raw - 12.5) / 12.5)); };
+  return Math.round((r > 80 ? P(80) * Math.exp(.11 * (r - 80)) : Math.max(P(r), Math.exp(.12 * (r - 70)))) * 1e6) / 1e6;
+};
+// Sueldo por mes de referencia en el mundo y lo máximo que cobra alguien según su media
+const sueldoMundo = r => .28 * Math.exp(.1 * (r - 80));
+const topeSu = (r, x, ext) => esArg() && !ext ? x : Math.min(x, Math.round(sueldoMundo(r) * 1.6 * 1e6) / 1e6);
+// Presupuestos de afuera en la misma escala: hasta 60 M quedan igual, los gigantes se achican
+const escPresu = b => b > 60 ? Math.round(60 * Math.sqrt(b / 60) * 100) / 100 : b;
+const precioJugador = (d, r) => { if (!esArg() || (d === 0 && r > 80)) return precioMundo(r); const [v, ref, k, tope] = CURVA[d] || CURVA[6], raw = v * Math.exp(k * (r - ref)); return Math.round((raw < tope / 2 ? raw : tope / 2 + tope / 2 * (1 - Math.exp(-(raw - tope / 2) / (tope / 2)))) * 1e6) / 1e6; };
 const costoDT = media => sc(((media - 60) ** 2) / 12);
 const dtBonus = () => S.dtMedia ? (S.dtMedia - 70) / 3 : -3; // sin DT el equipo rinde menos
 const xiBonus = () => { const m = mediaOnce(); return m ? Math.round((m - 60) / 4) : 0; };
@@ -1756,7 +1767,7 @@ function startCareer(id, custom, socios, edicion, mandato) {
   const baseP = typeof CONT !== "undefined" && CONT ? baseDe(S) : BASE_NUEVA; ponerBase(baseP);
   const d = custom ? (custom.ley ? custom.leyDiv : REGIONAL) : (typeof CONT !== "undefined" && CONT && CONT.divOf[id] != null) ? CONT.divOf[id] : DIVS.indexOf(byIdIn(id).division);
   const m = mandato || { anios: 5, promesas: [] }, T0 = (typeof CONT !== "undefined" && CONT && CONT.season) || 2027;
-  S = { club: id, base: baseP, custom: custom || null, edicion: edicion || 1, v11: 1, season: T0, jornada: 1,
+  S = { club: id, base: baseP, custom: custom || null, edicion: edicion || 1, v11: 1, esc19: 1, season: T0, jornada: 1,
         dinero: custom ? custom.caja : 0, deuda: 0, deuda0: 0, moneda: "usd", cap: custom ? (custom.ley ? Math.max(custom.cap || 0, CAP_BASE[d]) : custom.cap) : CAP_BASE[d], socios: custom ? socios : (SOCIOS_REAL[id] || SOC0[d]), socios0: custom ? socios : (SOCIOS_REAL[id] || SOC0[d]),
         pop: 50, dt: 0, dtMedia: 0, dtNombre: "", boost: 0, est: 0, ascensos: 0, titulos: 0, juveniles: 0, giras: 0, tribunas: 0,
         estilo: "equilibrado", mandato: { anios: m.anios, inicio: T0, fin: T0 + m.anios, nro: 1, promesas: m.promesas },
@@ -2243,7 +2254,7 @@ function ponerPais(code) {
   const prim = PO.CLUBS.filter(c => c.division === PO.DIVNAME[0]);
   Object.keys(JUG).forEach(k => { if (PO.JUG_KEYS.has(k) && !EXTC[k] && !prim.some(c => c.id === k)) { JUG_STASH[k] = JUG[k]; delete JUG[k]; } });
   prim.forEach(c => { const g = clamp((c.presupuesto_usd_m || 12) / 30, .15, 3);
-    const e = { id: c.id, nombre: c.nombre, pais: "Argentina", liga: "Liga Profesional", nivel: Math.round(c.media_tit || 72), g, colores: c.colores || ["#ffffff", "#333333"], division: "Liga Profesional", ext: true, reg: "sudamerica", conm: true, patron: c.patron };
+    const e = { id: c.id, nombre: c.nombre, pais: "Argentina", liga: "Liga Profesional", nivel: Math.round(c.media_tit || 72), g, colores: c.colores || ["#ffffff", "#333333"], division: "Liga Profesional", ext: true, reg: "sudamerica", conm: true, arg: true, patron: c.patron };
     EXTC[c.id] = e; EXT_MAP[c.id] = e; EXT_IDS.push(c.id); });
   // los clubes del país elegido dejan de ser "del exterior"
   L.forEach(c => { if (EXTC[c.id]) { delete EXTC[c.id]; delete EXT_MAP[c.id]; const i = EXT_IDS.indexOf(c.id); if (i >= 0) EXT_IDS.splice(i, 1); } });
@@ -2253,8 +2264,8 @@ function ponerPais(code) {
   repl(CLUBS, L.map(c => ({ id: c.id, nombre: c.nombre, division: DV[c.div].nombre, zona: c.zona, colores: c.colores, patron: c.patron, media_tit: c.media_tit, media_eq: c.media_eq, presupuesto_usd_m: c.presupuesto_usd_m, pais: P.nombre, verificado: false, ext0: true, ...(c.dt ? { dt: c.dt } : {}) })));
   L.forEach(c => { if (LIGAS.jugadores[c.id]) JUG[c.id] = LIGAS.jugadores[c.id]; });
   repl(CATS, DV.map((d, i) => ({ div: i, regla: "fmt", corto: d.corto, cfg: BASE_ACT >= 2 && d.cfg2 ? d.cfg2 : d.cfg, fuente: `Formato ${P.temp} de ${d.nombre}`, simulado: [...(P.simulado || []), ...(BASE_ACT >= 2 && P.simulado2 && i === DV.length - 1 ? P.simulado2 : [])] })));
-  DV.forEach((d, i) => { BUD_MED[i] = E.bud[i]; CURVA[i] = E.curva[i].slice(); SOC0[i] = E.soc[i]; CAP_BASE[i] = E.cap[i]; BASE[i] = E.base[i]; PLAN_BASE[i] = E.base[i] - 6;
-    CASH0[i] = PO.CASH0[0] * E.bud[i] / PO.BUD_MED[0]; DEBT0[i] = PO.DEBT0[0] * E.bud[i] / PO.BUD_MED[0]; });
+  DV.forEach((d, i) => { BUD_MED[i] = escPresu(E.bud[i]); CURVA[i] = E.curva[i].slice(); SOC0[i] = E.soc[i]; CAP_BASE[i] = E.cap[i]; BASE[i] = E.base[i]; PLAN_BASE[i] = E.base[i] - 6;
+    CASH0[i] = PO.CASH0[0] * BUD_MED[i] / PO.BUD_MED[0]; DEBT0[i] = PO.DEBT0[0] * BUD_MED[i] / PO.BUD_MED[0]; });
   const n0 = L.filter(c => c.div === 0).length, n1 = L.filter(c => c.div === 1).length, N = Math.min(32, 2 ** Math.floor(Math.log2(n0 + n1)));
   repl(CUPO_COPA, P.copa ? [[0, Math.min(n0, N)], ...(N > n0 ? [[1, N - n0]] : [])] : []);
   const v = (typeof VENT_PAIS !== "undefined" && VENT_PAIS[P.nombre]) || null; if (v) repl(VENT, v.map(x => ({ nombre: x.n ? "Ventana de " + x.n.toLowerCase() : "Mercado abierto", desde: x.d, hasta: x.h })));
@@ -4629,7 +4640,7 @@ function genMercado0() {
 const valorJug = q => q.libre ? 0 : (q.valor ?? precioJugador(q.dv ?? myDiv(), q.r));
 const sueldoPide0 = q => q.perfil ? q.perfil.pide : Math.round(Math.max((q.w ? q.w.sueldo : 0) * 1.08, sueldoJugador(Math.min(myDiv(), q.dv ?? myDiv()), q.r)) * 1e6) / 1e6;
 // Nadie pide mucho más de lo que se paga en tu club: el que viene de uno más rico acepta ganar menos
-const sueldoPideJug = q => { const x = sueldoPide0(q); return esDura() ? x : Math.min(x, r1(sueldoJugador(myDiv(), q.r) * Math.max(ecoG(S.club), .5) * (difDe() === "real" ? 2.2 : 1.6))); };
+const sueldoPideJug = q => { const x = sueldoPide0(q); const y = topeSu(q.r, x); return esDura() ? y : Math.min(y, r1(Math.max(q.r >= 76 ? sueldoMundo(q.r) * .35 : 0, sueldoJugador(myDiv(), q.r) * Math.max(ecoG(S.club), .5) * (difDe() === "real" ? 2.2 : 1.6)))); };
 const dtPide = media => Math.round(sueldoJugador(myDiv(), media - 2) * 1.5 * Math.sqrt(Math.min(4, ecoG(S.club))) * 1e6) / 1e6;
 // Interés del DT: no todos dirigen cualquier club. Nivel del club = categoría + ilusión de la hinchada (popularidad).
 // Nivel que exige el DT según su media. Los DT de élite sólo llegan a clubes de Primera con hinchada muy ilusionada.
@@ -7576,11 +7587,11 @@ const clubNom = c => c === "EXT" ? "un club del exterior" : c ? nameOf(c) : "sin
 // el más rico sin River y Boca ≈ 50 M, el mediano ≈ 6 M, el más chico ≈ 0,5 M. Resto: presupuesto del Excel o una estimación.
 const PRESU = {};
 function presuClub(id) {
-  if (EXTC[id]) return EXTC[id].g * 30;
+  if (EXTC[id]) return EXTC[id].arg ? EXTC[id].g * 30 : escPresu(EXTC[id].g * 30);
   const d = S.divOf[id], k = id + ":" + d; if (PRESU[k]) return PRESU[k];
   const c = byId(id), d0 = c && c.division ? Math.max(0, DIVS.indexOf(c.division)) : REGIONAL; let b = BUD_MED[d0] * .8;
   if (c && d0 === 0 && esArg() && SALARYSPORT[c.nombre]) { const w = SALARYSPORT[c.nombre]; b = w >= 313000 ? 50 * Math.pow(w / 313000, 1.2) : w >= 95000 ? 6 * Math.pow(w / 95000, 1.78) : 6 * Math.pow(w / 95000, 3.6); }
-  else if (c && c.presupuesto_usd_m) { const L = CLUBS.filter(x => x.division === c.division && x.presupuesto_usd_m).map(x => x.presupuesto_usd_m).sort((a, b) => a - b); b = BUD_MED[d0] * clamp(c.presupuesto_usd_m / (L[L.length >> 1] || c.presupuesto_usd_m), .4, 2.6); }
+  else if (c && c.presupuesto_usd_m) { const L = CLUBS.filter(x => x.division === c.division && x.presupuesto_usd_m).map(x => x.presupuesto_usd_m).sort((a, b) => a - b); b = BUD_MED[d0] * clamp(c.presupuesto_usd_m / (L[L.length >> 1] || c.presupuesto_usd_m), .4, BUD_MED[d0] > 60 ? 1.6 : 2.6); }
   else if (!(S.custom && S.custom.id === id)) b = BUD_MED[d0] * (.75 + (hashId(id) % 50) / 100);
   // Si sube o baja de categoría, cambian la TV y los ingresos: el presupuesto se mueve, pero el club conserva su tamaño
   if (d !== d0) b *= Math.pow(BUD_MED[d] / BUD_MED[d0], .6);
@@ -7646,7 +7657,7 @@ function rosters() {
   EXT_IDS.forEach(cid => { if (JUG[cid]) return; for (let i = 0; i < 18; i++) { if (i < 11 && dupSel(cid, baseExt("E-" + cid + "-" + i))) continue; const pid = "E-" + cid + "-" + i; if (!M.x[pid]) push(pid, baseExt(pid)); } });
   Object.keys(M.x).forEach(pid => push(pid, M.x[pid]));
   Object.entries(por).forEach(([c, L]) => { L.sort((a, b) => b.r - a.r); const d = EXTC[c] ? 0 : S.divOf[c], g = ecoG(c);
-    L.forEach((w, k) => { w.k = k; w.dv = d; w.imp = k < 3 ? "figura" : k < 11 ? "titular" : w.edad <= 21 ? "juvenil" : "suplente"; w.sueldo = w.o.su != null ? w.o.su : r1(sueldoJugador(d, w.r) * g * IMPF[w.imp]); }); });
+    L.forEach((w, k) => { w.k = k; w.dv = d; w.imp = k < 3 ? "figura" : k < 11 ? "titular" : w.edad <= 21 ? "juvenil" : "suplente"; w.sueldo = w.o.su != null ? w.o.su : topeSu(w.r, r1(sueldoJugador(d, w.r) * g * IMPF[w.imp]), !!EXTC[c]); }); });
   libres.forEach(w => { w.dv = nivelDeMedia(w.r); w.imp = "libre"; w.sueldo = 0; });
   return RC = { M, v: M.v, s, n: S.plantel.length, por, libres, idx, aj: {} };
 }
@@ -7700,14 +7711,14 @@ function initPersona(p) {
   if (p.m == null) p.m = 1; if (!p.h) p.h = []; if (p.titN == null) p.titN = 0; if (p.banco == null) p.banco = 0;
 }
 const impMio = p => { const k = [...S.plantel].sort((a, b) => b.r - a.r).indexOf(p); return k < 3 ? "figura" : k < 11 ? "titular" : p.edad <= 21 ? "juvenil" : "suplente"; };
-const sueldoJusto = p => r1(sueldoJugador(myDiv(), p.r) * ecoG(S.club) * IMPF[impMio(p)]);
+const sueldoJusto = p => topeSu(p.r, r1(sueldoJugador(myDiv(), p.r) * ecoG(S.club) * IMPF[impMio(p)]));
 function contratosIniciales(lista, migr) {
   const d = myDiv(), g = ecoG(S.club), ord = [...S.plantel].sort((a, b) => b.r - a.r);
   const imp = p => { const k = ord.indexOf(p); return k < 3 ? 1.45 : k < 11 ? 1.1 : p.edad <= 20 ? .55 : .8; };
   const base = presuMio() * .62 / 12, tot = S.plantel.reduce((a, p) => a + sueldoJugador(d, p.r) * imp(p), 0) || 1;
   lista.forEach(p => {
     if (p.leyGratis) { p.sueldo = 0; p.sueldoTotal = 0; return; }
-    if (!(migr && p.sueldo != null)) p.sueldo = r1(sueldoJugador(d, p.r) * imp(p) * base / tot);
+    if (!(migr && p.sueldo != null)) p.sueldo = topeSu(p.r, r1(sueldoJugador(d, p.r) * imp(p) * base / tot));
     if (p.fin == null || !migr) p.fin = S.season + 3;
     p.alta = S.season; p.bono = r1(p.sueldo * .1);
     p.clausula = r1(valorMio(p) * (imp(p) >= 1.45 ? 4 : imp(p) >= 1.1 ? 3 : 2.2) * ligaEco().clausula);
@@ -8129,7 +8140,7 @@ function moverJugador(w, de, a, fee, tipo, su) {
   if (tipo === "prestamo") o.pre = { de, hasta: S.season };
   else { delete o.pre; o.f = S.season + 2 + (hashId(w.id + ":" + S.season) % 3); delete o.cl; }
   o.c = a;
-  if (su != null) o.su = su; else if (a && a !== "EXT") o.su = r1(sueldoJugador(esExt(a) ? 0 : S.divOf[a], w.r) * ecoG(a) * (tipo === "compra" ? 1.15 : 1));
+  if (su != null) o.su = su; else if (a && a !== "EXT") o.su = topeSu(w.r, r1(sueldoJugador(esExt(a) ? 0 : S.divOf[a], w.r) * ecoG(a) * (tipo === "compra" ? 1.15 : 1)), esExt(a));
   o.cf = 0; o.s = false;
   if (de && de !== S.club) ecoClub(de).caja = r1(ecoClub(de).caja + fee);
   if (a && a !== "EXT" && a !== S.club) ecoClub(a).caja = r1(ecoClub(a).caja - fee);
@@ -8293,7 +8304,7 @@ function ventasPendientes() {
     iaNoticia("SE FUE", `Abrió el mercado: ${pname(p)} se fue a ${clubNom(v.club)} y ${nameOf(S.club)} cobró ${plata(v.fee)}.`, refJug(p)); return false; });
 }
 function venderAClub(p, club, fee, cuotas, pct, tipo, forzada) {
-  const o = aMundo(p); o.c = club; o.f = S.season + 3; o.su = club === "EXT" ? null : r1(sueldoJugador(esExt(club) ? 0 : S.divOf[club], p.r) * ecoG(club) * 1.1); delete o.vet;
+  const o = aMundo(p); o.c = club; o.f = S.season + 3; o.su = club === "EXT" ? null : topeSu(p.r, r1(sueldoJugador(esExt(club) ? 0 : S.divOf[club], p.r) * ecoG(club) * 1.1), esExt(club)); delete o.vet;
   if (club !== "EXT") ecoClub(club).caja = r1(ecoClub(club).caja - fee);
   if (cuotas) { mov("ing", "ventas", fee * .5); S.pagos.push({ j: AJ() + 13, x: r1(fee * .25), t: "cobro", c: club, n: pname(p) }, { j: AJ() + 26, x: r1(fee * .25), t: "cobro", c: club, n: pname(p) }); }
   else mov("ing", "ventas", fee);
@@ -9470,16 +9481,16 @@ Object.assign(EXT_MAP, EXTC);
 const POSF = { GK: .8, DEF: .92, MID: 1, FWD: 1.12 };
 let EXCEL_K = null;
 function excelRef(id) {
-  const m = /^J-(.+)-(\d+)$/.exec(id); if (!m || !JUG[m[1]]) return 1; const x = JUG[m[1]][+m[2]]; if (!x || x[7] !== "R" || !x[5]) return 1;
+  const m = /^J-(.+)-(\d+)$/.exec(id); if (!m || !JUG[m[1]] || /^[WX]-/.test(m[1])) return 1; const x = JUG[m[1]][+m[2]]; if (!x || x[7] !== "R" || !x[5]) return 1;
   if (!EXCEL_K) { const L = []; Object.keys(JUG).forEach(c => JUG[c].forEach(y => { if (y[7] === "R" && y[5]) L.push(y[5] / Math.max(1, precioJugador(0, y[3]) * ageF(y[1]) * (POSF[y[2]] || 1))); })); L.sort((a, b) => a - b); EXCEL_K = L[L.length >> 1] || 1; }
   return clamp(Math.sqrt(x[5] / Math.max(1, precioJugador(0, x[3]) * ageF(x[1]) * (POSF[x[2]] || 1)) / EXCEL_K), .7, 1.45);
 }
 function valorJugador(o) {
-  const base = o.ext ? precioJugador(0, o.r) * VF_REG[o.ext] : precioJugador(o.d ?? 6, o.r);
+  const base = o.ext ? precioMundo(o.r) : precioJugador(o.d ?? 6, o.r);
   const pot = o.edad <= 23 ? 1 + clamp((o.pot || o.r) - o.r, 0, 20) * .025 : 1, jit = 1 + ((mix32(hashId(o.id)) % 1000) / 1000 - .5) * .12;
   const exp = o.edad >= 29 && o.r >= 74 ? 1.05 : 1;
-  const tope = (CURVA[o.ext ? 0 : (o.d ?? 6)] || CURVA[6])[3] * (o.ext ? VF_REG[o.ext] : 1) * Math.max(1, (o.m || 1) * .9);
-  return r1(Math.min(tope, Math.max(.002, base * ageF(o.edad) * (POSF[o.pos] || 1) * pot * contrF(o.anios) * jit * exp * excelRef(o.id) * (o.m || 1) * (o.les ? .8 : 1))));
+  const tope = o.ext || !esArg() || (o.d === 0 && o.r > 80) ? 150 : (CURVA[o.d ?? 6] || CURVA[6])[3] * Math.max(1, (o.m || 1) * .9);
+  return r1(Math.min(tope, Math.max(.002, base * ageF(o.edad) * (POSF[o.pos] || 1) * pot * contrF(o.anios) * jit * exp * (!esArg() || o.r > 80 ? 1 : excelRef(o.id)) * (o.m || 1) * (o.les ? .8 : 1))));
 }
 // Cotización del mundo: una serie mensual estable (sin guardar nada), con tendencia según el rol y la edad
 const mesIdx = (s, j) => (s - 2027) * 13 + Math.floor(((j || 1) - 1) / 4);
@@ -9491,7 +9502,6 @@ function cotSerie(w, n) {
 }
 const cotW = w => { const R = rosters(); R.cot = R.cot || {}; return R.cot[w.id] ?? (R.cot[w.id] = cotSerie(w, 1)[0] || 1); };
 function valorW(w) {
-  if (w.b && w.b.sel && w.club && esExt(w.club)) return precioSel(w);
   const ext = w.club && EXTC[w.club] ? EXTC[w.club].reg : null, les = (mundo().les || {})[w.id] > AJ();
   if (!w.club) return r1(valorJugador({ id: w.id, r: w.r, edad: w.edad, pot: w.pot, pos: w.pos, d: w.dv, anios: 1, m: 1 }) * .6);
   return valorJugador({ id: w.id, r: w.r, edad: w.edad, pot: w.pot, pos: w.pos, d: w.dv, ext, anios: w.fin - S.season + 1, m: (w.o.m || 1) * cotW(w) * (ext ? 1 : formaClub(w.club)), les });
@@ -10134,7 +10144,7 @@ function conmPanelCard() {
 /* ===== Selección Argentina: los que juegan afuera (planilla del usuario, BDFA 7-12-2026). Media, precio y % de volver son estimados ===== */
 const SEL_P = SELECCION.parametros;
 const SEL_EDADF = e => e <= 21 ? 1.5 : e <= 24 ? 1.3 : e <= 28 ? 1 : e <= 31 ? .7 : e <= 33 ? .45 : .25;
-const precioSel = w => r1(SEL_P["Precio base (USD) para media 50"] * SEL_P["Multiplicador de precio por punto de media"] ** (w.r - 50) * SEL_EDADF(w.edad) / 1e6 * Math.min(1.3, Math.max(.8, (w.o.m || 1) * cotW(w))));
+const precioSel = w => valorW(w);
 // Chance de volver al fútbol argentino en cada mercado: crece con la edad, baja si es figura, sube si tiene club de origen
 function pctVuelta(w) {
   const s = w.b.sel; if (!s) return 0;
@@ -12301,6 +12311,7 @@ function avisoAniv(forzar) {
       <li><b>Hablá con el árbitro</b><span>Cada partido tiene el suyo, con su carácter. Está en el Despacho y antes de jugar.</span></li>
       <li><b>Informe del rival</b><span>A quién cuidar, dónde sacás ventaja y qué estilo rinde más.</span></li>
       <li><b>Premios del mes y Balón de Oro</b><span>El mejor de cada liga todos los meses, y una gala al final de la temporada.</span></li>
+      <li><b>Precios parejos en todo el mundo</b><span>Un jugador vale y cobra según su media y su edad, acá y en Europa.</span></li>
       <li><b>Sueldos más fáciles</b><span>El primer año ya está pago, y los jugadores piden según lo que paga tu club.</span></li>
       <li><b>Dividendos con aviso</b><span>Cada mes te decimos cuánto cobraste y cómo van tus inversiones.</span></li>
       <li><b>Penales que pateás vos</b><span>Apuntás, medís la fuerza y te tirás con tu arquero. También los mano a mano.</span></li>
@@ -12324,6 +12335,7 @@ function avisoAniv(forzar) {
 }
 const NOVEDADES = [
   ["💼", "Sueldos, inversiones y ascendidos", [
+    ["Precios parejos", "Los jugadores de Europa y de todo el mundo valen y cobran con la misma escala que en Argentina, según media y edad."],
     ["El primer año está pago", "La gestión anterior deja pagos los sueldos de la temporada. Si el club está muy endeudado, te avisa cuánto debía y lo arreglás de una vez o en 6 cuotas sin interés."],
     ["Fichar cuesta menos en sueldos", "Nadie pide mucho más de lo que se paga en tu club, y los clubes chicos arrancan con más caja."],
     ["La liga te cubre una vez", "Si un mes no llegás, una vez por temporada la liga pone lo que falta. En Ultimate no."],
@@ -14934,6 +14946,39 @@ function invDivHTML() {
 }
 SCR.panel = (prev => (...a) => { try { herencia(); } catch (e) { anotarError("herencia", e); } const o = prev(...a); try { if (o && o.h && !S.over) o.h = herHTML() + avEcoHTML() + o.h; } catch (e) { anotarError("avisos", e); } return o; })(SCR.panel);
 playJornada = (prev => function () { try { herencia(); } catch (e) { anotarError("herencia", e); } return prev.apply(this, arguments); })(playJornada);
+
+// Partidas de antes: pasa una sola vez la plata, los sueldos y las cláusulas a la escala nueva
+function escala19() {
+  if (!S || S.esc19 || S.over || !S.bal) return; S.esc19 = 1;
+  const M = mundo(), arg = esArg(), d = myDiv(), z = (x, k) => typeof x === "number" ? r1(x * k) : x;
+  let k = 1;
+  if (!arg && !S.custom) {
+    const c = byId(S.club), eco = (LIGAS.paises[S.pais] || {}).eco, d0 = c ? Math.max(0, DIVS.indexOf(c.division)) : 0, raw = eco && eco.bud[d0];
+    if (c && raw) { const L = CLUBS.filter(x => x.division === c.division && x.presupuesto_usd_m).map(x => x.presupuesto_usd_m).sort((a, b) => a - b); let v = raw * (c.presupuesto_usd_m ? clamp(c.presupuesto_usd_m / (L[L.length >> 1] || c.presupuesto_usd_m), .4, 2.6) : 1); if (d !== d0 && eco.bud[d]) v *= Math.pow(eco.bud[d] / raw, .6); k = clamp(presuMio() / v, .1, 1); }
+  }
+  if (k < .99) {
+    ["dinero", "deuda", "deuda0", "fondoS", "fondoH", "adelanto", "dtSueldo"].forEach(x => { if (S[x] != null) S[x] = z(S[x], k); });
+    if (S.sponsor) S.sponsor.monto = z(S.sponsor.monto, k); S.spProp = null;
+    (S.pagos || []).forEach(x => x.x = z(x.x, k));
+    if (S.gob) gob().cred.forEach(x => { x.s = z(x.s, k); x.q = z(x.q, k); });
+    if (S.inv && S.inv.h) { ["h", "costo"].forEach(a => Object.keys(S.inv[a] || {}).forEach(y => S.inv[a][y] = a === "h" ? S.inv[a][y] * k : z(S.inv[a][y], k))); S.inv.divTot = z(S.inv.divTot, k); S.inv.cart = (S.inv.cart || []).map(x => z(x, k)); }
+    if (S.her) ["m", "q", "fondo"].forEach(x => { if (S.her[x] != null) S.her[x] = z(S.her[x], k); });
+    const bal = B => { if (!B) return; ["ing", "gas"].forEach(t => Object.keys(B[t] || {}).forEach(y => B[t][y] = z(B[t][y], k))); ["caja0", "cajaFin", "otros", "fondo"].forEach(y => { if (B[y] != null) B[y] = z(B[y], k); }); };
+    bal(S.bal.mes); bal(S.bal.anio); (S.bal.meses || []).forEach(bal); (S.bal.anios || []).forEach(bal); S.cajaHist = (S.cajaHist || []).map(x => z(x, k));
+  }
+  M.eco = {}; (M.tx || []).forEach(t => t.fee = z(t.fee, k)); S.ofertas = [];
+  Object.keys(M.p).forEach(id => { const o = M.p[id]; if (!arg || (o.c && EXTC[o.c]) || /^(SA-|E-|J-[WX]-)/.test(id)) { delete o.su; delete o.cl; } });
+  S.plantel.forEach(p => {
+    if (p.leyGratis) return; const mx = r1(sueldoMundo(p.r) * 1.6 * (arg ? 2 : 1));
+    ["sueldo", "sueldoTotal"].forEach(x => { if (p[x]) p[x] = Math.min(z(p[x], k), mx); });
+    if (!arg && p.clausula) p.clausula = r1(valorMio(p) * 3 * ligaEco().clausula);
+    if (p.pre) { ["opcion", "cargo"].forEach(x => { if (p.pre[x]) p.pre[x] = z(p.pre[x], k); }); }
+  });
+  tocar(); MERCADO = []; NEG = null;
+  if (!arg) avisoEco("esc", "💱", "Precios y sueldos corregidos", `Los jugadores de todo el mundo valen y cobran con la misma escala que en Argentina, según su media y su edad.${k < .99 ? " La caja, la deuda y los sueldos de tu club se pasaron a esa escala: podés comprar lo mismo o más." : ""}`, "finanzas");
+}
+SCR.panel = (prev => (...a) => { try { escala19(); } catch (e) { anotarError("escala", e); } return prev(...a); })(SCR.panel);
+playJornada = (prev => function () { try { escala19(); } catch (e) { anotarError("escala", e); } return prev.apply(this, arguments); })(playJornada);
 
 const renderM0 = render;
 render = function () { try { monTitulos(); } catch (e) { console.error(e); } const r = renderM0.apply(this, arguments);
