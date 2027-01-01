@@ -12345,7 +12345,7 @@ const NOVEDADES = [
     ["Tu Liga", "Elegís de 4 a 24 equipos de cualquier país, ponés las reglas y presidís uno. Está en Inicio y en Modos de juego."],
     ["Desafíos", "22 situaciones en 15 países, de fácil a leyenda. La primera vez que cumplís cada una ganás monedas."]]],
   ["💰", "Monedas y tienda", [
-    ["Jugando", "50 monedas cada 30 minutos seguidos."],
+    ["Jugando", "50 monedas cada 30 minutos de juego. El tiempo se acumula: si salís, no lo perdés."],
     ["Ganando", "Cada torneo te paga la primera vez que lo ganás. Los más difíciles pagan más."],
     ["La tienda", "Robarle una figura al clásico rival, un recital en tu estadio, estatuas, mascota, jugadores, DT y plata para el club."]]],
   ["🤫", "Árbitros e informe del rival", [
@@ -14635,7 +14635,7 @@ const render00 = render;
 render = function () { try { if (S && S.tl && CUR && GAME_ROUTES.has(CUR.r) && !["rescate", "vista", "resenas"].includes(CUR.r) && !tlAbierto()) { NAV = []; CUR = { r: "tuliga", p: {} }; } } catch (e) { console.error(e); } return render00.apply(this, arguments); };
 /* ===== MONEDAS: se ganan jugando y con el primer título de cada torneo. Se guardan aparte de las partidas y se gastan en la tienda (que entrega tickets). ===== */
 const MON_K = "legado-monedas-v1", MON_KB = "legado-monedas-v1b", MON_KS = "legado-monedas-tiempo", MON_KP = "legado-monedas-pend";
-const MON_MEDIA = 30 * 60000, MON_CORTE = 5 * 60000, MON_PASO = 50, MON_DES = [0, 100, 200, 300, 500];
+const MON_MEDIA = 30 * 60000, MON_PASO = 50, MON_DES = [0, 100, 200, 300, 500];
 const MON_PACKS = [
   { id: "p1", m: 1000, p: 500, n: "Entrada en calor" },
   { id: "p2", m: 2500, p: 1000, n: "Primer tiempo" },
@@ -14659,23 +14659,28 @@ function monAviso(n, txt) {
     const d = document.createElement("div"); d.className = "mon-av"; d.innerHTML = `${MON_I}<div><b>+${monN(n)} monedas</b><small>${esc(txt)}</small></div>`; c.appendChild(d); while (c.children.length > 3) c.firstChild.remove(); setTimeout(() => { d.classList.add("sale"); setTimeout(() => d.remove(), 400); }, 5200); } catch (e) {}
   monPintar();
 }
-/* --- Por tiempo: cada 30 minutos seguidos. Si dejás de jugar más de 5 minutos, la cuenta vuelve a empezar --- */
+/* --- Por tiempo: cada 30 minutos de juego. El tiempo se acumula y queda guardado: nunca vuelve a cero --- */
 let MON_TOQUE = Date.now();
 ["pointerdown", "keydown", "wheel", "touchstart"].forEach(e => { try { document.addEventListener(e, () => { MON_TOQUE = Date.now(); }, { passive: true, capture: true }); } catch (x) {} });
 function monReloj() { try { const g = JSON.parse(LSX.getItem(MON_KS)); if (g && Number.isFinite(g.a) && Number.isFinite(g.u)) return g; } catch (e) {} return { a: 0, u: 0 }; }
+// Cuenta en cualquier pantalla, con el juego a la vista. Se pausa (sin perder nada) si nadie toca por 10 minutos, salvo en un partido en vivo
 function monJugando() {
-  if (!S || S.over || !CUR || (typeof document !== "undefined" && document.hidden) || !GAME_ROUTES.has(CUR.r)) return false;
-  return Date.now() - MON_TOQUE < 3 * 60000 || !!(CUR.r === "en_vivo" && MATCH && !MATCH.finished && LIVE && LIVE.estado !== "espera");
+  if (typeof document !== "undefined" && document.hidden) return false;
+  try { if (CUR && CUR.r === "en_vivo" && MATCH && !MATCH.finished && LIVE && LIVE.estado !== "espera") return true; } catch (e) {}
+  return Date.now() - MON_TOQUE < 10 * 60000;
 }
 function monTic() {
-  if (!monJugando()) return; const g = monReloj(), t = Date.now(), d = t - g.u;
-  if (d < 0 || d > MON_CORTE) g.a = 0; else g.a += Math.min(d, 20000);
-  g.u = t; let n = 0; while (g.a >= MON_MEDIA) { g.a -= MON_MEDIA; n += MON_PASO; }
+  if (!monJugando()) return; const g = monReloj(), t = Date.now();
+  g.a = Math.max(0, g.a) + clamp(t - g.u, 0, 20000); g.u = t;
+  const k = Math.floor(g.a / MON_MEDIA), n = k * MON_PASO;
+  if (n) { const W = monLeer(); monSumar(W, n, "30 minutos jugando"); if (monGuardar(W)) g.a -= k * MON_MEDIA; }
   try { LSX.setItem(MON_KS, JSON.stringify(g)); } catch (e) {}
-  if (n) { const W = monLeer(); monSumar(W, n, "30 minutos jugando"); monGuardar(W); monAviso(n, "Por jugar 30 minutos seguidos"); }
+  if (n) monAviso(n, "Por jugar 30 minutos");
+  monBarra();
 }
 try { setInterval(monTic, 10000); } catch (e) {}
-const monLlevo = () => { const g = monReloj(), d = Date.now() - g.u; return d >= 0 && d <= MON_CORTE ? g.a : 0; };
+const monLlevo = () => clamp(monReloj().a, 0, MON_MEDIA), monFalta = a => { const m = Math.max(1, Math.ceil((MON_MEDIA - a) / 60000)); return `Llevás ${Math.floor(a / 60000)} de 30 minutos · ${m === 1 ? "falta 1 minuto" : `faltan ${m} minutos`}`; };
+function monBarra() { try { const b = document.getElementById("mon-bar"); if (!b) return; const a = monLlevo(); b.style.width = (a / MON_MEDIA * 100).toFixed(1) + "%"; document.getElementById("mon-min").textContent = monFalta(a); document.getElementById("mon-sal").textContent = monN(monSaldo()); } catch (e) {} }
 /* --- Por títulos: cada torneo paga una sola vez --- */
 const MON_LIGA = { ARG: 100, ENG: 150, ESP: 140, ITA: 130, GER: 130, FRA: 120, BRA: 120, POR: 100, NED: 100, KSA: 100, TUR: 100, MEX: 80, USA: 80, BEL: 80, SCO: 80, COL: 80, URU: 80 };
 const MON_INT = [[/Intercontinental/, 400], [/Libertadores|Champions/, 300], [/Sudamericana|Europa/, 200]];
@@ -14835,13 +14840,13 @@ async function monUsos(k) {
 }
 /* --- Pantallas --- */
 SCR.monedas = p => {
-  const W = monLeer(), v = ["ganar", "comprar"].includes(p.v) ? p.v : "tienda", a = monLlevo(), min = Math.floor(a / 60000), tab = (k, t) => `<button class="${v === k ? "on" : ""}" aria-pressed="${v === k}" onclick="${act(() => go("monedas", { v: k }, true))}">${t}</button>`;
-  const cab = `<div class="mon-h"><div class="mon-s">${MON_I}<div><small>Tenés</small><b>${monN(W.m)}</b></div></div><div class="mon-t"><span>Próximas ${MON_PASO} monedas</span><div class="mon-b"><i style="width:${(a / MON_MEDIA * 100).toFixed(1)}%"></i></div><small>Llevás ${min} de 30 minutos seguidos jugando</small></div></div><div class="mon-tabs">${tab("tienda", "Tienda")}${tab("ganar", "Cómo ganar")}${tab("comprar", "Comprar")}</div>`;
+  const W = monLeer(), v = ["ganar", "comprar"].includes(p.v) ? p.v : "tienda", a = monLlevo(), tab = (k, t) => `<button class="${v === k ? "on" : ""}" aria-pressed="${v === k}" onclick="${act(() => go("monedas", { v: k }, true))}">${t}</button>`;
+  const cab = `<div class="mon-h"><div class="mon-s">${MON_I}<div><small>Tenés</small><b id="mon-sal">${monN(W.m)}</b></div></div><div class="mon-t"><span>Próximas ${MON_PASO} monedas</span><div class="mon-b"><i id="mon-bar" style="width:${(a / MON_MEDIA * 100).toFixed(1)}%"></i></div><small id="mon-min">${monFalta(a)}</small></div></div><div class="mon-tabs">${tab("tienda", "Tienda")}${tab("ganar", "Cómo ganar")}${tab("comprar", "Comprar")}</div>`;
   if (v !== "comprar") { MON_MSG = ""; MON_OK = ""; }
   if (v === "tienda") return page("Monedas", cab + `${S && tkPuedeUsar() ? `<p class="op-p">Lo que compres se usa en tu partida con <b>${esc(nameOf(S.club))}</b> o lo guardás para otra.</p>` : `<p class="op-p">Lo que compres queda en Mis tickets y lo usás en la partida que quieras.</p>`}<div class="mon-at">${[["🎁", "Divertidas", 0], ["💵", "Plata", 1], ["🎴", "Sobres", -1], ["⚽", "Jugadores", 2]].map(([i, t, n]) => `<button onclick="${n < 0 ? act(() => go("sobres")) : `document.getElementById('mon-s${n}').scrollIntoView({block:'start',behavior:'smooth'})`}"><i>${i}</i>${t}</button>`).join("")}</div>${MON_TIENDA.map(([t, L], n) => `${n === 2 ? `<button class="sob-b" onclick="${act(() => go("sobres"))}"><i>🎴</i><span><b>Sobres de jugadores</b><small>Abrís gratis, ves 4 y comprás uno solo. Desde ${monN(MON_SOB[0][1])} monedas.</small></span></button>` : ""}<h3 class="op-t" id="mon-s${n}">${t}</h3><div class="mon-g">${L.map(([k, x]) => { const K = TICKETS[k], ok = W.m >= x; return `<div class="mon-c${ok ? "" : " no"}"><span class="mon-ic">${K.ico}</span><b>${K.n}</b><p>${K.d}</p><button onclick="${act(() => ok ? preguntar(`¿Comprás «${K.n}» por ${monN(x)} monedas? Te quedan ${monN(W.m - x)}.`, () => monComprar(k, x), "Comprar") : go("monedas", { v: "comprar" }))}">${MON_I}${monN(x)}${ok ? "" : `<small>Te faltan ${monN(x - W.m)}</small>`}</button></div>`; }).join("")}</div>`).join("")}${big("🎟️ Mis tickets", tkLista().length ? `Tenés ${tkLista().length} para usar` : "Acá queda lo que compres y no uses", () => go("tickets"), "s")}`);
   if (v === "ganar") {
     const ya = k => W.tit[k] ? " ok" : "", fila = (b, t, x, k) => `<div class="mon-f${k ? " ok" : ""}"><span>${b} ${esc(t)}</span>${k ? `<em>✔ Cobrado</em>` : monTx(x)}</div>`, hay = (p, n) => Object.keys(W.tit).some(k => k.startsWith(p + "|") && k.includes(n));
-    return page("Monedas", cab + `<div class="card"><h2>Jugando</h2><p>Cada 30 minutos seguidos ganás ${MON_PASO} monedas: en una hora, ${MON_PASO * 2}. Podés cortar hasta 5 minutos sin perder la cuenta. Cuenta el tiempo que jugás de verdad, no el que dejás la pantalla abierta.</p></div>
+    return page("Monedas", cab + `<div class="card"><h2>Jugando</h2><p>Cada 30 minutos de juego ganás ${MON_PASO} monedas: en una hora, ${MON_PASO * 2}. No hace falta que sean seguidos: si cerrás el juego, el tiempo queda guardado y seguís desde ahí. Si pasás 10 minutos sin tocar nada, la cuenta se pausa.</p></div>
       <div class="card"><h2>Ganando títulos</h2><p>Cada torneo te paga una sola vez, la primera que lo ganás. Los más difíciles pagan más. Cuentan los títulos que ganes desde ahora.</p>
       <h3>Internacionales</h3>${[["Copa Intercontinental", 400], ["Copa Libertadores", 300], ["Copa Sudamericana", 200]].map(([n, x]) => fila("🌎", n, x, hay("INT", n.replace("Copa ", "")))).join("")}
       <h3>Argentina</h3>${[["Torneo Apertura", 0], ["Torneo Clausura", 0], ["Liga (tabla anual)", 0], ["Primera Nacional", 1], ["Primera B Metropolitana", 2], ["Torneo Federal A", 3]].map(([n, d]) => fila("🇦🇷", n, monPrecioLiga("ARG", d), hay("ARG", n))).join("")}${fila("🇦🇷", "Copa Argentina", monPrecioCopa("ARG"), hay("ARG", "Copa Argentina"))}
